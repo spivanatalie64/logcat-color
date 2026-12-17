@@ -67,6 +67,30 @@ $ logcat -d
 $ logcat -s 123456789 -b radio -b main
 ```
 
+## Native Linux logd reading (no adb required)
+
+logcat-color can read Android **logd binary log records** directly, without the Android SDK or `adb`. This is useful on Linux hosts that want to consume `logd` output (e.g. from `/dev/log/*`, a saved binary log dump, or a logd socket) without shelling out to `adb logcat`.
+
+Use `--input <file>` together with `--binary` to parse the `logger_entry` binary format:
+
+```bash    
+$ logcat-color --input /path/to/binary_log.bin --binary
+```
+
+The input may also be piped:
+
+```bash    
+$ cat binary_log.bin | logcat-color --binary
+```
+
+All of the normal colorization, profiles, filters, and output formats (`-v brief|time|threadtime|long`, `--plain`, `--output`) work with binary input just as they do with `adb logcat` text output.
+
+Arch Linux: install from the [AUR](https://aur.archlinux.org) or build the included `PKGBUILD`:
+
+```bash    
+$ makepkg -si
+```
+
 For command line usage documentation:
 
 ```bash    

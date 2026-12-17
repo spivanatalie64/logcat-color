@@ -2,6 +2,7 @@ import re
 
 RegexType = type(re.compile(""))
 
+
 class Profile(object):
     __profiles__ = {}
 
@@ -36,7 +37,7 @@ class Profile(object):
         if packages:
             for package in packages:
                 search_string = 'Start proc ' + package
-                regex = re.compile(search_string + ".*?pid=(\\d+)", re.IGNORECASE|re.DOTALL)
+                regex = re.compile(search_string + ".*?pid=(\\d+)", re.IGNORECASE | re.DOTALL)
                 regex51 = re.compile(r'Start proc (\d+):' + package)
 
                 self.package_search[package] = (search_string, regex, regex51)
@@ -50,14 +51,14 @@ class Profile(object):
         elif isinstance(tags, (list, tuple)):
             self.tags = tags
         elif tags:
-            self.tags = (tags)
+            self.tags = (tags,)
 
     def init_priorities(self, priorities):
         self.priorities = None
         if isinstance(priorities, (list, tuple)):
             self.priorities = priorities
         elif priorities:
-            self.priorities = (priorities)
+            self.priorities = (priorities,)
 
     def init_filters(self, filters):
         self.filters = []
@@ -99,7 +100,7 @@ class Profile(object):
         if not data:
             raise Exception("data should not be None")
 
-        self.process_new_pid(data)  #process pid
+        self.process_new_pid(data)  # process pid
 
         if self.tags and data.get("tag") not in self.tags:
             return False

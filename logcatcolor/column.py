@@ -8,9 +8,10 @@ Columns for displaying logcat log data
 """
 import colorama
 from colorama import Fore, Back, Style
-import StringIO
+import io
 
 colorama.init()
+
 
 class Column(object):
     def __init__(self, layout):
@@ -19,17 +20,20 @@ class Column(object):
     def format(self, data):
         return self.FORMAT % data
 
+
 class DateColumn(Column):
     NAME = "date"
     FORMAT = Fore.WHITE + Back.BLACK + Style.DIM + \
              "%s" + Style.RESET_ALL
     DEFAULT_WIDTH = 7
 
+
 class TimeColumn(Column):
     NAME = "time"
     FORMAT = Fore.WHITE + Back.BLACK + Style.DIM + \
              "%s" + Style.RESET_ALL
     DEFAULT_WIDTH = 14
+
 
 class PIDColumn(Column):
     NAME = "pid"
@@ -44,6 +48,7 @@ class PIDColumn(Column):
 
         return Column.format(self, pid)
 
+
 class TIDColumn(PIDColumn):
     NAME = "tid"
 
@@ -53,6 +58,7 @@ class TIDColumn(PIDColumn):
             tid = str(int(tid, 16))
 
         return PIDColumn.format(self, tid)
+
 
 class TagColumn(Column):
     NAME = "tag"
@@ -73,7 +79,7 @@ class TagColumn(Column):
             tag_colors = layout.profile.tag_colors
 
         self.tag_colors = tag_colors or {}
-        self.last_used = self.COLOR_MAP.values()[:]
+        self.last_used = list(self.COLOR_MAP.values())
 
     # This will allocate a unique format for the given tag since we dont have
     # very many colors, we always keep track of the LRU
@@ -95,7 +101,9 @@ class TagColumn(Column):
         tag = tag.rjust(self.width)
         return color + Style.DIM + tag + Style.RESET_ALL
 
+
 TagColumn.init_color_map()
+
 
 class PriorityColumn(Column):
     NAME = "priority"
@@ -107,7 +115,8 @@ class PriorityColumn(Column):
         "W": Fore.BLACK + Back.YELLOW,
         "E": Fore.BLACK + Back.RED,
         "F": Fore.BLACK + Back.RED,
-        "S": Fore.BLACK + Back.WHITE
+        "S": Fore.BLACK + Back.WHITE,
+        "A": Fore.BLACK + Back.MAGENTA,
     }
 
     def __init__(self, layout):
@@ -118,11 +127,13 @@ class PriorityColumn(Column):
                 priority.center(self.width) + Style.RESET_ALL
 
     def format(self, priority):
-        return self.formats[priority]
+        return self.formats.get(priority, self.formats["I"])
+
 
 class MessageColumn(Column):
     NAME = "message"
     DEFAULT_WIDTH = 0
+
     def __init__(self, layout):
         self.width = None
         self.left = layout.total_column_width
@@ -134,7 +145,7 @@ class MessageColumn(Column):
         if not self.width:
             return message
 
-        messagebuf = StringIO.StringIO()
+        messagebuf = io.StringIO()
         current = 0
         while current < len(message):
             next = min(current + self.width, len(message))

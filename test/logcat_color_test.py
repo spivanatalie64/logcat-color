@@ -1,22 +1,13 @@
-import common
 import json
 import os
-from StringIO import StringIO
-from subprocess import Popen, PIPE
 import sys
 import tempfile
 import unittest
+from subprocess import Popen, PIPE
 
+import common
 from common import LogcatColor, MockAdbLogcatColor
 this_dir = os.path.dirname(os.path.abspath(__file__))
-
-def logcat_color_test(*args, **kwargs):
-    def run_logcat_color_test(fn):
-        def wrapped(self):
-            self.start_logcat_color(*args, **kwargs)
-            fn(self)
-        return wrapped
-    return run_logcat_color_test
 
 logs_dir = os.path.join(this_dir, "logs")
 configs_dir = os.path.join(this_dir, "configs")
@@ -28,13 +19,24 @@ EMPTY_CONFIG = os.path.join(configs_dir, "empty_config")
 tmpfd, tmpout = tempfile.mkstemp()
 os.close(tmpfd)
 
+
+def logcat_color_test(*args, **kwargs):
+    def run_logcat_color_test(fn):
+        def wrapped(self):
+            self.start_logcat_color(*args, **kwargs)
+            fn(self)
+        return wrapped
+    return run_logcat_color_test
+
+
 class LogcatColorTest(unittest.TestCase):
     DEBUG = False
 
     def setUp(self):
         # Clear out our temporary output file before each test
         global tmpout
-        with open(tmpout, "w") as f: f.write("")
+        with open(tmpout, "w") as f:
+            f.write("")
 
     def start_logcat_color(self, *args, **kwargs):
         args = list(args)
@@ -62,9 +64,10 @@ class LogcatColorTest(unittest.TestCase):
             if piped_path:
                 piped_debug = " < %s" % piped_path
 
-            print " ".join(args) + piped_debug
+            print(" ".join(args) + piped_debug)
 
-        self.proc = Popen(args, stdout=PIPE, stderr=PIPE, stdin=PIPE, **kwargs)
+        self.proc = Popen(args, stdout=PIPE, stderr=PIPE, stdin=PIPE,
+                          text=True, **kwargs)
         self.out, self.err = self.proc.communicate(piped)
 
         self.filter_results = common.read_filter_results()
@@ -72,7 +75,7 @@ class LogcatColorTest(unittest.TestCase):
             os.unlink(common.filter_results)
 
         if self.DEBUG and self.err:
-            print >>sys.stderr, self.err
+            print(self.err, file=sys.stderr)
 
     @logcat_color_test(piped=BRIEF_LOG)
     def test_piped_input(self):
@@ -171,12 +174,11 @@ class LogcatColorTest(unittest.TestCase):
         results = json.loads(open(tmpout, "r").read())
         self.assertEqual(len(results), 6)
 
-        logcat_results = filter(lambda d: d["command"] == "logcat", results)
+        logcat_results = list(filter(lambda d: d["command"] == "logcat", results))
         self.assertEqual(len(logcat_results), 3)
 
-        wait_results = filter(lambda d: d["command"] == "wait-for-device", results)
-        self.assertEquals(len(wait_results), 3)
+        wait_results = list(filter(lambda d: d["command"] == "wait-for-device", results))
+        self.assertEqual(len(wait_results), 3)
 
         for r in results:
             self.assertEqual(r["serial"], "serial123")
-

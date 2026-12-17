@@ -4,69 +4,29 @@ logcat-color
 Copyright 2012, Marshall Culpepper
 Licensed under the Apache License, Version 2.0
 
-Logcat I/O stream readers and helpers
+Logcat I/O stream readers and helpers.
+
+This module is synchronous (blocking) — the original asyncore/asynchat
+based implementation does not run on Python 3.12+, where those modules
+were removed. A blocking reader is a better fit for a tail-style log
+tool anyway.
 """
-import asyncore
-import asynchat
-from cStringIO import StringIO
-import fcntl
-import inspect
-from logcatcolor.format import Format, detect_format
-from logcatcolor.layout import Layout
 import os
 import sys
 import traceback
 
-# Parts copied from asyncore.file_dispatcher
-class FileLineReader(asynchat.async_chat):
-    LINE_TERMINATOR = "\n"
+from logcatcolor.format import Format, detect_format
+from logcatcolor.layout import Layout
+from logcatcolor.logd import HEADER_SIZE, HEADER_STRUCT, split_msg, LogdEntry
 
-    def __init__(self, fd):
-        asynchat.async_chat.__init__(self)
-        self.connected = True
-        self.log_buffer = StringIO()
 
-        self.set_file(fd)
-        self.set_terminator(self.LINE_TERMINATOR)
+class LogcatProcessor(object):
+    """Shared formatting pipeline used by both text and binary readers."""
 
-    def set_file(self, fd):
-        try:
-            # fd may be a file object
-            fd = fd.fileno()
-        except AttributeError:
-            pass
-
-        self.socket = asyncore.file_wrapper(fd)
-        self._fileno = self.socket.fileno()
-        self.add_channel()
-
-        flags = fcntl.fcntl(fd, fcntl.F_GETFL, 0)
-        flags = flags | os.O_NONBLOCK
-        fcntl.fcntl(fd, fcntl.F_SETFL, flags)
-
-    def collect_incoming_data(self, data):
-        self.log_buffer.write(data)
-
-    def found_terminator(self):
-        line = self.log_buffer.getvalue()
-        try:
-            self.process_line(line)
-        except:
-            traceback.print_exc()
-            sys.exit(1)
-
-        self.log_buffer = StringIO()
-
-    def process_line(self):
-        pass
-
-class LogcatReader(FileLineReader):
     DETECT_COUNT = 3
 
-    def __init__(self, file, config, profile=None, format=None, layout=None,
+    def __init__(self, config, profile=None, format=None, layout=None,
                  writer=None, width=80):
-        FileLineReader.__init__(self, file)
-        self.detect_lines = []
         self.config = config
         self.profile = profile
         self.width = width
@@ -82,46 +42,46 @@ class LogcatReader(FileLineReader):
             LayoutType = Layout.TYPES[layout]
             self.layout = LayoutType(config, profile, width)
 
-    def __del__(self):
-        # Clear the "detect" lines if we weren't able to detect a format
-        if len(self.detect_lines) > 0 and not self.format:
-            self.format = BriefFormat()
-            if not self.layout:
-                self.layout = BriefLayout()
+        self.detect_lines = []
 
-            for line in self.detect_lines:
-                self.layout_line(line)
+    def _ensure_layout(self, format_name):
+        if self.layout is None:
+            self.layout = Layout.TYPES[format_name](self.config, self.profile,
+                self.width)
 
-    def detect_format(self, line):
+    def process_text_line(self, line):
+        line = line.strip()
+        if not line:
+            return
+
+        if self.format is None:
+            if not self._detect_format(line):
+                return
+
+        self.layout_line(line)
+
+    def _detect_format(self, line):
         if len(self.detect_lines) < self.DETECT_COUNT:
             self.detect_lines.append(line)
             return False
 
         format_name = detect_format(self.detect_lines) or "brief"
-        self.format = Format.TYPES[format_name]()
-        if not self.layout:
-            self.layout = Layout.TYPES[format_name](self.config, self.profile,
-                self.width)
+        FormatType = Format.TYPES[format_name]
+        self.format = FormatType()
+        self._ensure_layout(format_name)
 
-        for line in self.detect_lines:
-            self.layout_line(line)
+        for pending in self.detect_lines:
+            self.layout_line(pending)
 
         self.detect_lines = []
         return True
-
-    def process_line(self, line):
-        line = line.strip()
-        if not self.format:
-            if not self.detect_format(line):
-                return
-
-        self.layout_line(line)
 
     def layout_line(self, line):
         if Format.MARKER_REGEX.match(line):
             result = self.layout.layout_marker(line)
             if result:
                 self.writer.write(result)
+                self.writer.write("\n")
             return
 
         try:
@@ -135,3 +95,83 @@ class LogcatReader(FileLineReader):
             self.writer.write(result + "\n")
         finally:
             self.format.data.clear()
+
+    def process_logd_entry(self, entry):
+        """Format a parsed :class:`logcatcolor.logd.LogdEntry`."""
+        data = entry.data
+        if self.profile and not self.profile.include(data):
+            return
+        if self.layout is None:
+            self._ensure_layout("brief")
+        result = self.layout.layout_data(data)
+        if not result:
+            return
+        self.writer.write(result + "\n")
+
+
+class BaseReader(object):
+    def __init__(self, stream, processor):
+        self.stream = stream
+        self.processor = processor
+
+    def loop(self):
+        raise NotImplementedError
+
+
+class TextReader(BaseReader):
+    """Read newline-terminated text lines (adb logcat output, piped files)."""
+
+    def loop(self):
+        for raw in self.stream:
+            try:
+                line = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else raw
+            except AttributeError:
+                line = raw
+            self.processor.process_text_line(line)
+
+
+class LogdReader(BaseReader):
+    """Read binary ``logger_entry`` records from a binary stream.
+
+    Records are concatenated back-to-back. We buffer reads and parse out
+    complete records as they become available.
+    """
+
+    def __init__(self, stream, processor, chunk_size=65536):
+        super(LogdReader, self).__init__(stream, processor)
+        self.chunk_size = chunk_size
+        self.buffer = b""
+
+    def loop(self):
+        while True:
+            chunk = self.stream.read(self.chunk_size)
+            if not chunk:
+                break
+            self.buffer += chunk
+            # consume complete records, keep any trailing partial bytes
+            consumed = self._drain_buffer()
+            self.buffer = self.buffer[consumed:]
+
+    def _drain_buffer(self):
+        consumed = 0
+        while True:
+            record, used = self._next_record(self.buffer[consumed:])
+            if record is None:
+                break
+            self.processor.process_logd_entry(record)
+            consumed += used
+        return consumed
+
+    def _next_record(self, data):
+        """Return (LogdEntry, bytes_consumed) or (None, 0) if incomplete."""
+        if len(data) < HEADER_STRUCT.size:
+            return None, 0
+
+        (length, _pad, pid, tid, sec, nsec) = HEADER_STRUCT.unpack_from(data, 0)
+        if length < HEADER_STRUCT.size or len(data) < length:
+            return None, 0
+
+        msg = data[HEADER_STRUCT.size:length]
+        priority, tag, message = split_msg(msg)
+        entry = LogdEntry(pid, tid, sec, nsec, priority, tag, message)
+        return entry, length

@@ -1,4 +1,4 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
 import os
 import sys
 import unittest
@@ -11,6 +11,7 @@ from format_test import *
 from config_test import *
 from logcat_color_test import *
 from profile_test import *
+from logd_test import *
 
 if __name__ == "__main__":
     unittest.main()
