@@ -10,11 +10,13 @@ from colorama import Fore, Back, Style
 from logcatcolor.column import *
 from logcatcolor.format import Format
 import re
-from cStringIO import StringIO
+import io
+
 
 def layout(cls):
     Layout.TYPES[cls.NAME] = cls
     return cls
+
 
 class Layout(object):
     TYPES = {}
@@ -45,7 +47,7 @@ class Layout(object):
         return self.MARKER_LAYOUT % line
 
     def layout_data(self, data):
-        formatted = StringIO()
+        formatted = io.StringIO()
         for index in range(0, self.column_count):
             column = self.columns[index]
             formatted.write(column.format(data[column.NAME]))
@@ -53,6 +55,7 @@ class Layout(object):
                 formatted.write(" ")
 
         return formatted.getvalue()
+
 
 @layout
 class RawLayout(Layout):
@@ -64,6 +67,7 @@ class RawLayout(Layout):
 
     def layout_data(self, data):
        return data["line"]
+
 
 @layout
 class BriefLayout(Layout):

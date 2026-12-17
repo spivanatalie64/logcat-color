@@ -9,10 +9,12 @@ data map.
 """
 import re
 
+
 def format(cls):
     Format.TYPES[cls.NAME] = cls
     Format.REGEXES[cls.NAME] = re.compile(cls.PATTERN) if cls.PATTERN else None
     return cls
+
 
 class Format(object):
     TYPES = {}
@@ -32,7 +34,7 @@ class Format(object):
         if not match:
             return False
 
-        for name, value in match.groupdict().iteritems():
+        for name, value in match.groupdict().items():
             self.data[name] = value.strip()
         return True
 
@@ -43,6 +45,7 @@ class Format(object):
         if profile and not profile.include(self.data):
             return False
         return True
+
 
 @format
 class BriefFormat(Format):
@@ -119,6 +122,7 @@ class LongFormat(Format):
 
         return "message" in self.data and "tag" in self.data
 
+
 """
 A helper to detect the log format from a list of lines
 """
@@ -130,7 +134,7 @@ def detect_format(lines):
         if Format.MARKER_REGEX.match(line):
             continue
 
-        for name, regex in Format.REGEXES.iteritems():
+        for name, regex in Format.REGEXES.items():
             if regex.match(line):
                 return name
 

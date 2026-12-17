@@ -6,6 +6,7 @@ import re
 import sys
 import traceback
 
+
 class LogcatColorConfig(object):
     DEFAULT_LAYOUT = "brief"
     DEFAULT_WRAP = True
@@ -27,8 +28,9 @@ class LogcatColorConfig(object):
         if os.path.exists(self.path) and os.path.isfile(self.path):
             # config file is just a python script that globals are imported from
             try:
-                execfile(self.path, self.config)
-            except:
+                with open(self.path, "r") as f:
+                    exec(compile(f.read(), self.path, "exec"), self.config)
+            except Exception:
                 self.report_config_error()
                 sys.exit(1)
 
@@ -43,10 +45,10 @@ class LogcatColorConfig(object):
 
 %(error)s"""
 
-        print >>sys.stderr, config_error % {
+        print(config_error % {
             "path": self.path,
             "error": traceback.format_exc()
-        }
+        }, file=sys.stderr)
 
     def get_default_config(self):
         env_key = "HOME"
